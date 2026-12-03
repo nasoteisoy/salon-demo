@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <title>Bloom Salon — Live Mirror try-on (demo)</title>
+  <meta name="description" content="Demo: try hairstyles, colors, lengths, caps and a salon cape on your own camera. Nothing is uploaded.">
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=DM+Sans:wght@400;500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+  <script type="importmap">{"imports":{"three":"../vendor/three.module.min.js","three/addons/":"../vendor/addons/"}}</script>
+</head>
+<body>
+  <div class="stage" id="stage">
+    <video id="video" playsinline muted autoplay></video>
+    <img id="photo" src="assets/demo-face.jpg" alt="Demo photo of a fictional model">
+    <canvas id="gl"></canvas>
+
+    <div class="compare" id="compare" hidden>
+      <div class="cmp-handle" id="cmpHandle" role="slider" aria-label="Before / after divider" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50" tabindex="0"><span>‹ ›</span></div>
+      <span class="cmp-tag left">Before</span>
+      <span class="cmp-tag right">After</span>
+    </div>
+
+    <header class="top">
+      <a class="brand" href="../">Bloom <span>Live Mirror</span></a>
+      <div class="top-actions">
+        <button type="button" class="icon-btn" id="cmpBtn" aria-pressed="false" title="Before / after">⇆</button>
+        <button type="button" class="icon-btn" id="shareBtn" title="Save &amp; share">⤴</button>
+      </div>
+    </header>
+    <p class="status" id="status">Loading face tracking…</p>
+
+    <div class="start" id="start">
+      <div class="start-card">
+        <p class="kicker">Option D · camera try-on</p>
+        <h1>See the look<br><em>on you.</em></h1>
+        <p>Your camera stays on your phone. Nothing is uploaded.</p>
+        <button type="button" class="primary" id="startCam">📷 Use my camera</button>
+        <button type="button" class="soft" id="startDemo">Try with a demo photo</button>
+      </div>
+    </div>
+  </div>
+
+  <section class="panel" id="panel" aria-live="polite"></section>
+
+  <nav class="bar" id="bar" aria-label="Try-on tools">
+    <button type="button" data-tab="styles"><span class="bi">💇‍♀️</span>Styles</button>
+    <button type="button" data-tab="color"><span class="bi">🎨</span>Color</button>
+    <button type="button" data-tab="care"><span class="bi">🧖‍♀️</span>Care</button>
+    <button type="button" data-tab="shop"><span class="bi">🛍️</span>Shop</button>
+    <button type="button" data-tab="more"><span class="bi">⋯</span>More</button>
+  </nav>
+
+  <section class="book" id="book">
+    <h2>Book this look</h2>
+    <p class="note">Demo form: it stays on this page, and nothing is stored or sent.</p>
+    <p class="look-line" id="bookLook"></p>
+    <form id="form" novalidate>
+      <label>Name<input name="name" autocomplete="name" placeholder="Your name"></label>
+      <label>Phone<input name="phone" type="tel" inputmode="tel" placeholder="(555) 010-1234"></label>
+      <div class="row">
+        <label>Date<input name="date" type="date"></label>
+        <label>Time<input name="time" type="time" value="13:00"></label>
+      </div>
+      <label>Service<select name="service" id="service"><option value="">Choose a service</option></select></label>
+      <p class="err" data-error hidden></p>
+      <button class="primary full" type="submit">Request appointment</button>
+    </form>
+    <div class="thanks" id="thanks" hidden role="status">
+      <p>Thanks! This is a demo, so no request was sent.</p>
+      <button class="soft" type="button" data-again>Book another</button>
+    </div>
+  </section>
+
+  <footer class="foot">
+    <p><strong>Bloom Salon</strong> · made-up demo salon · 123 Blossom Lane, Your City, ST 00000</p>
+    <p>Tue–Fri 9–7 · Sat 9–4 · <a href="tel:+15550101234">(555) 010-1234</a> · <a href="../">all concepts</a></p>
+  </footer>
+
+  <div class="toast" id="toast" hidden></div>
+  <script type="module" src="main.js"></script>
+</body>
+</html>

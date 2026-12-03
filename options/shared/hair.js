@@ -43,16 +43,23 @@ export function createHairMaterial(colorKey = 'chestnut', opts = {}) {
       uRimDir: { value: new THREE.Vector3(-0.6, 0.3, -0.8).normalize() },
       uRimColor: { value: new THREE.Color(opts.rim ?? 0xffd7b0) },
       uAmbient: { value: opts.ambient ?? 0.32 },
+      uCompress: { value: 0 },
+      uRoot2: { value: new THREE.Color(c.root) },
+      uTip2: { value: new THREE.Color(c.tip) },
+      uMix: { value: 0 },
+      uMixMode: { value: 0 },
+      uMixPos: { value: 0.5 },
     },
     vertexShader: /* glsl */ `
       attribute vec3 aT;
       attribute vec3 aS;
       attribute vec2 aUV;
       attribute float aRnd;
-      uniform float uTime, uWind, uFlow;
+      attribute float aCapT;
+      uniform float uTime, uWind, uFlow, uCompress;
       varying vec3 vT, vPos;
       varying vec2 vUV;
-      varying float vRnd;
+      varying float vRnd, vCapT;
       void main() {
         vec3 p = position;
         float v = aUV.y;
@@ -62,8 +69,17 @@ export function createHairMaterial(colorKey = 'chestnut', opts = {}) {
         vec3 nrm = normalize(cross(aT, aS));
         float w = sin(uTime * 1.8 - v * 7.0 + ph * 0.25);
         p += (aS * w + nrm * cos(uTime * 1.4 - v * 5.0 + ph * 0.25)) * uFlow * (0.15 + v);
+        if (uCompress > 0.0) {
+          // tuck the hair under a cap: pull off-scalp points back onto a slightly larger skull
+          vec3 c = vec3(p.x, p.y, p.z + 0.02);
+          vec3 q = c / vec3(0.9, 1.08, 1.0);
+          float l = length(q);
+          float k = uCompress * smoothstep(0.0, 0.3, aCapT);
+          if (l > 1.05) { vec3 onSkull = c * (1.05 / l); p = mix(p, vec3(onSkull.x, onSkull.y, onSkull.z - 0.02), k); }
+        }
         vec4 wp = modelMatrix * vec4(p, 1.0);
         vPos = wp.xyz;
+        vCapT = aCapT;
         vT = normalize(mat3(modelMatrix) * aT);
         vUV = aUV;
         vRnd = aRnd;
@@ -71,7 +87,10 @@ export function createHairMaterial(colorKey = 'chestnut', opts = {}) {
       }`,
     fragmentShader: /* glsl */ `
       uniform vec3 uRoot, uTip, uLightDir, uLightColor, uRimDir, uRimColor;
-      uniform float uSpec, uAmbient, uPulse;
+      uniform float uSpec, uAmbient, uPulse, uCompress;
+      uniform vec3 uRoot2, uTip2;
+      uniform float uMix, uMixMode, uMixPos;
+      varying float vCapT;
       varying vec3 vT, vPos;
       varying vec2 vUV;
       varying float vRnd;
@@ -85,7 +104,14 @@ export function createHairMaterial(colorKey = 'chestnut', opts = {}) {
         vec3 L = normalize(uLightDir);
         float tl = dot(T, L);
         float diff = mix(0.25, 0.85, sqrt(max(0.0, 1.0 - tl * tl)));
-        vec3 base = mix(uRoot, uTip, smoothstep(0.0, 1.0, vUV.y));
+        float tv = smoothstep(0.0, 1.0, vUV.y);
+        vec3 base = mix(uRoot, uTip, tv);
+        if (uMix > 0.0) {
+          // color mix: mode 0 = even blend, mode 1 = ombre (color 1 at roots -> color 2 at tips)
+          vec3 b2 = mix(uRoot2, uTip2, tv);
+          float w = uMixMode < 0.5 ? uMix : smoothstep(uMixPos - 0.22, uMixPos + 0.22, vUV.y);
+          base = mix(base, b2, w);
+        }
         base *= 0.72 + 0.5 * vRnd;
         float across = abs(vUV.x * 2.0 - 1.0);
         float edge = 1.0 - across * across * 0.5;
@@ -99,6 +125,7 @@ export function createHairMaterial(colorKey = 'chestnut', opts = {}) {
         col += base * s2 * uSpec * 0.55 * ao;
         float rim = kk(T, normalize(normalize(uRimDir) + V), 30.0);
         col += uRimColor * rim * 0.1 * ao;
+        if (uCompress > 0.0) col *= 1.0 - 0.55 * uCompress * smoothstep(0.0, 0.3, vCapT);
         float band = exp(-pow((vUV.y - uPulse) * 9.0, 2.0));
         col += uLightColor * band * 0.6 * (0.5 + vRnd);
         gl_FragColor = vec4(col, 1.0);
@@ -122,13 +149,15 @@ export function buildStrandGeometry(strands, sideFn) {
   let nv = 0, ni = 0;
   for (const s of strands) { nv += s.pts.length * 2; ni += (s.pts.length - 1) * 6; }
   const pos = new Float32Array(nv * 3), tan = new Float32Array(nv * 3), side = new Float32Array(nv * 3);
-  const uv = new Float32Array(nv * 2), rnd = new Float32Array(nv);
+  const uv = new Float32Array(nv * 2), rnd = new Float32Array(nv), capT = new Float32Array(nv);
   const idx = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni);
   let v = 0, k = 0;
   const T = new THREE.Vector3(), S = new THREE.Vector3(), O = new THREE.Vector3();
   for (const s of strands) {
     const n = s.pts.length;
     const base = v;
+    s.hf = 0;
+    for (let i = 0; i < n; i++) if (onScalp(s.pts[i])) s.hf = i / (n - 1);
     for (let i = 0; i < n; i++) {
       const p = s.pts[i];
       const a = s.pts[Math.max(0, i - 1)], b = s.pts[Math.min(n - 1, i + 1)];
@@ -146,6 +175,7 @@ export function buildStrandGeometry(strands, sideFn) {
         side[v * 3] = S.x; side[v * 3 + 1] = S.y; side[v * 3 + 2] = S.z;
         uv[v * 2] = e; uv[v * 2 + 1] = t;
         rnd[v] = s.rnd;
+        capT[v] = t - (s.hf || 0);
         v++;
       }
     }
@@ -161,9 +191,54 @@ export function buildStrandGeometry(strands, sideFn) {
   g.setAttribute('aS', new THREE.BufferAttribute(side, 3));
   g.setAttribute('aUV', new THREE.BufferAttribute(uv, 2));
   g.setAttribute('aRnd', new THREE.BufferAttribute(rnd, 1));
+  g.setAttribute('aCapT', new THREE.BufferAttribute(capT, 1));
   g.setIndex(new THREE.BufferAttribute(idx, 1));
   g.computeBoundingSphere();
+  // per-strand index ranges + where the strand leaves the scalp (for length trimming)
+  const ranges = [];
+  let base = 0, k0 = 0;
+  for (const s of strands) {
+    const n = s.pts.length;
+    const segs = n - 1;
+    let hf = 0;
+    for (let i = 0; i < n; i++) if (onScalp(s.pts[i])) hf = i / segs;
+    ranges.push({ start: k0, count: segs * 6, segs, hf });
+    k0 += segs * 6;
+    base += n * 2;
+  }
+  g.userData.ranges = ranges;
   return g;
+}
+
+function onScalp(p) {
+  const qx = p.x / (HEAD.rx + 0.07), qy = p.y / (HEAD.ry + 0.07), qz = (p.z + 0.02) / (HEAD.rz + 0.07);
+  return Math.hypot(qx, qy, qz) < 1;
+}
+
+// Trim (cut segments) or reveal extensions by rewriting the index buffer.
+// trimAt: fraction of the free (off-scalp) part kept, 1 = default length, <1 = shorter.
+// extAt: 0 = default tip .. 1 = full built extension.
+export function applyStrandLength(geo, trimAt = 1, extAt = 0) {
+  const ranges = geo.userData.ranges;
+  if (!ranges) return;
+  const src = geo.userData.srcIndex || (geo.userData.srcIndex = geo.index.array.slice());
+  const dst = geo.index.array;
+  let k = 0;
+  for (const r of ranges) {
+    const free = 1 - r.hf;
+    // default tip is where extAt=0; extension adds the rest
+    const defaultTip = r.defaultTip ?? 1;
+    let end = trimAt >= 1
+      ? defaultTip + (1 - defaultTip) * extAt
+      : r.hf + free * defaultTip * trimAt;
+    end = Math.max(0.02, Math.min(1, end));
+    const segs = Math.max(1, Math.round(end * r.segs));
+    const n = segs * 6;
+    dst.set(src.subarray(r.start, r.start + n), k);
+    k += n;
+  }
+  geo.setDrawRange(0, k);
+  geo.index.needsUpdate = true;
 }
 
 // ---------- head shape (used for hair collision) ----------
@@ -233,7 +308,7 @@ function resample(pts, n) {
 
 // Grow a strand along the head with gravity, combing and collision.
 function grow(root, opts, rand) {
-  const { length, step = 0.05, gravity = 1, comb, lift = 0.4, margin = 0.04, cutY = -99, seek = null, seekStop = 0.12, drape = 1 } = opts;
+  const { length, step = 0.05, gravity = 1, comb, lift = 0.4, margin = 0.04, cutY = -99, seek = null, seekStop = 0.12, drape = 1, extend = 0, curlExt = 0 } = opts;
   const p = root.p.clone();
   const outN = root.d.clone();
   const pts = [p.clone()];
@@ -258,6 +333,19 @@ function grow(root, opts, rand) {
     pts.push(p.clone());
     travelled += step;
     if (p.y < cutY) break;
+  }
+  if (extend > 0 && !seek) {
+    // extra tail below the normal tip so a length slider can extend hair (D)
+    let e = 0, ph = rand() * 6.283;
+    while (e < extend) {
+      const sway = curlExt ? Math.sin(e * 9 + ph) * curlExt : 0;
+      dir.set(sway * 0.25, -1, sway * 0.1 + 0.02).normalize();
+      dir.lerp(new THREE.Vector3(0, -1, 0), 0.5).normalize();
+      p.addScaledVector(dir, step);
+      collide(p, 0.03);
+      pts.push(p.clone());
+      e += step;
+    }
   }
   return pts;
 }
@@ -298,7 +386,8 @@ export const STYLES = {
   updo: { label: 'Updo' },
 };
 
-export function buildHairStrands(style, density = 1, seed = 7) {
+export function buildHairStrands(style, density = 1, seed = 7, ext = {}) {
+  const EX = ext.extend ?? 0, CX = ext.curlExt ?? 0;
   const rand = rng(seed);
   const strands = [];
   const W = 0.032;
@@ -307,13 +396,13 @@ export function buildHairStrands(style, density = 1, seed = 7) {
   if (style === 'waves') {
     for (const r of sampleRoots(Math.floor(2600 * density), style, rand)) {
       const front = r.d.z > 0;
-      const pts = grow(r, { length: 2.05 + rand() * 0.35 - (front ? 0.2 : 0), comb: sideComb(0.16), margin: 0.03 + rand() * 0.1, gravity: 1.05, cutY: -1.62 + (rand() - 0.5) * 0.08 }, rand);
+      const pts = grow(r, { length: 2.05 + rand() * 0.35 - (front ? 0.2 : 0), comb: sideComb(0.16), margin: 0.03 + rand() * 0.1, gravity: 1.05, extend: EX, cutY: -1.62 + (rand() - 0.5) * 0.08 }, rand);
       const ph = rand() * 0.6, amp = 0.075 + rand() * 0.02;
       add(frameOffset(resample(pts, 30), (t) => [Math.sin(t * 13 + ph) * amp * Math.min(1, t * 2.2), Math.cos(t * 13 + ph) * amp * 0.35 * t]), 30);
     }
   } else if (style === 'bob') {
     for (const r of sampleRoots(Math.floor(2600 * density), style, rand)) {
-      const pts = grow(r, { length: 2.0, comb: sideComb(0.16), margin: 0.03 + rand() * 0.08, gravity: 1.1, cutY: -0.72 + r.d.z * 0.18 + (rand() - 0.5) * 0.03 }, rand);
+      const pts = grow(r, { length: 2.0, comb: sideComb(0.16), margin: 0.03 + rand() * 0.08, gravity: 1.1, extend: EX, cutY: -0.72 + r.d.z * 0.18 + (rand() - 0.5) * 0.03 }, rand);
       const rs = resample(pts, 16);
       // tuck the ends under
       for (let i = 0; i < rs.length; i++) {
@@ -328,7 +417,7 @@ export function buildHairStrands(style, density = 1, seed = 7) {
     }
   } else if (style === 'curls') {
     for (const r of sampleRoots(Math.floor(420 * density), style, rand)) {
-      const center = grow(r, { length: 1.0 + rand() * 0.55 - (r.d.z > 0.2 ? 0.35 : 0), comb: outwardComb(), lift: 0.9, margin: 0.06 + rand() * 0.16, gravity: 0.9, step: 0.04, drape: 0.4 }, rand);
+      const center = grow(r, { length: 1.0 + rand() * 0.55 - (r.d.z > 0.2 ? 0.35 : 0), comb: outwardComb(), lift: 0.9, margin: 0.06 + rand() * 0.16, gravity: 0.9, step: 0.04, drape: 0.4, extend: EX, curlExt: CX }, rand);
       const ph = rand() * 6.28, turns = 3.5 + rand() * 2, rad = 0.075 + rand() * 0.03;
       const coil = frameOffset(resample(center, 44), (t) => {
         const a = ph + t * turns * 6.283, rr = rad * Math.min(1, t * 4);
@@ -421,10 +510,18 @@ function capColor(c, style) {
 
 // Returns a Group: hair cards + a scalp cap (+ hair tie / bun core where needed).
 export function createHairGroup(style, colorKey = 'chestnut', opts = {}) {
+  const ext = opts.ext || {};
   const group = new THREE.Group();
   const mat = opts.material || createHairMaterial(colorKey, opts);
-  const strands = buildHairStrands(style, opts.density ?? 1, opts.seed ?? 7);
-  const mesh = new THREE.Mesh(buildStrandGeometry(strands, outFromHead), mat);
+  const strands = buildHairStrands(style, opts.density ?? 1, opts.seed ?? 7, ext);
+  const plain = ext.extend ? buildHairStrands(style, opts.density ?? 1, opts.seed ?? 7) : null;
+  const geo = buildStrandGeometry(strands, outFromHead);
+  if (plain) {
+    // default tip = fraction of the extended strand that the un-extended strand covers (by arc length)
+    const arc = (pts) => { let L = 0; for (let i = 1; i < pts.length; i++) L += pts[i].distanceTo(pts[i - 1]); return L; };
+    geo.userData.ranges.forEach((r, i) => { if (plain[i]) r.defaultTip = Math.min(1, arc(plain[i].pts) / Math.max(1e-4, arc(strands[i].pts))); });
+  }
+  const mesh = new THREE.Mesh(geo, mat);
   mesh.frustumCulled = false;
   group.add(mesh);
   const c = HAIR_COLORS[colorKey] || HAIR_COLORS.chestnut;
