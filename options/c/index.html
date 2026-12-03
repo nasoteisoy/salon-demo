@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Bloom Salon — Walk In (3D demo)</title>
+  <meta name="description" content="Demo salon site: a little 3D salon you can walk around. Tap a station to see the service, tap the stylist to book. Made-up data, nothing is sent.">
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,700&family=Nunito:wght@400;600;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+  <script type="importmap">{"imports":{"three":"../vendor/three.module.min.js","three/addons/":"../vendor/addons/"}}</script>
+</head>
+<body>
+  <header class="top">
+    <span class="logo">🌸 Bloom</span>
+    <a class="book-btn" href="#book">Book</a>
+  </header>
+
+  <section class="room-wrap" aria-label="3D salon">
+    <div class="room-title">
+      <h1>Walk into Bloom</h1>
+      <p>Tap a station to see the service. Tap the stylist to book. Swipe sideways to look around.</p>
+    </div>
+    <div class="stage" id="stage">
+      <canvas id="c" aria-label="3D salon room with styling stations"></canvas>
+      <div class="pins" id="pins"></div>
+      <div class="sheet" id="sheet" hidden role="dialog" aria-modal="false" aria-labelledby="sheetTitle">
+        <div class="grab" aria-hidden="true"></div>
+        <div class="sheet-icon" id="sheetIcon">✂️</div>
+        <h2 id="sheetTitle">Cut station</h2>
+        <div id="sheetBody"></div>
+        <div class="sheet-actions">
+          <button type="button" class="primary" id="sheetBook">Book this</button>
+          <button type="button" class="soft" id="sheetBack">← Back to room</button>
+        </div>
+      </div>
+      <div class="fallback" id="fallback" hidden>
+        <p class="fb-emoji" aria-hidden="true">💇‍♀️🪞💺</p>
+        <p>The 3D salon can't load on this browser. You can still pick a station:</p>
+        <div class="fb-list" id="fbList"></div>
+      </div>
+    </div>
+    <p class="scroll-cue">Menu &amp; booking ↓</p>
+  </section>
+
+  <main>
+    <section class="block" id="services">
+      <h2>The menu</h2>
+      <p class="note">Sample prices: every price here is a placeholder.</p>
+      <div class="cards" id="svcCards"></div>
+    </section>
+    <section class="block" id="about">
+      <h2>About us</h2>
+      <p class="note">Placeholder — your story goes here.</p>
+      <p>Bloom is a made-up neighborhood salon for this demo: five stations, one wash basin, and stylists who know your name. Here's where the real salon's story goes.</p>
+    </section>
+    <section class="block" id="book">
+      <h2>Book a visit</h2>
+      <p class="note">Demo form: it stays on this page, and nothing is stored or sent.</p>
+      <form id="form" novalidate>
+        <label>Name<input name="name" autocomplete="name" placeholder="Your name"></label>
+        <label>Phone<input name="phone" type="tel" inputmode="tel" placeholder="(555) 010-1234"></label>
+        <div class="row">
+          <label>Date<input name="date" type="date"></label>
+          <label>Time<input name="time" type="time" value="10:30"></label>
+        </div>
+        <label>Service<select name="service" id="service"><option value="">Choose a service</option></select></label>
+        <label>Stylist<select name="stylist" id="stylist"><option value="">No preference</option></select></label>
+        <p class="err" data-error hidden></p>
+        <button class="primary full" type="submit">Request appointment</button>
+      </form>
+      <div class="thanks" id="thanks" hidden role="status">
+        <p>Thanks! This is a demo, so no request was sent.</p>
+        <button class="soft" type="button" data-again>Book another</button>
+      </div>
+    </section>
+  </main>
+  <footer class="foot">
+    <p><strong>🌸 Bloom Salon</strong> · made-up demo salon</p>
+    <p>📍 123 Blossom Lane, Your City, ST 00000</p>
+    <p>🕘 Tue–Fri 9–7 · Sat 9–4</p>
+    <p>📞 <a href="tel:+15550101234">(555) 010-1234</a></p>
+    <p class="tiny"><a href="../">← All 3D concepts</a></p>
+  </footer>
+  <script type="module" src="main.js"></script>
+</body>
+</html>

@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Bloom — Hair in Motion (demo)</title>
+  <meta name="description" content="Demo salon site with a 3D hair sculpture that moves as you scroll. Made-up data, nothing is sent.">
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Italiana&family=Jost:wght@300;400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+  <script type="importmap">{"imports":{"three":"../vendor/three.module.min.js","three/addons/":"../vendor/addons/"}}</script>
+</head>
+<body>
+  <canvas id="c" aria-hidden="true"></canvas>
+  <div class="fallback-bg" id="fallback" hidden aria-hidden="true"></div>
+  <div class="grain" aria-hidden="true"></div>
+
+  <header class="top">
+    <span class="mark">BLOOM</span>
+    <nav><a href="#cut">Menu</a><a href="#book" class="res">Reserve</a></nav>
+  </header>
+  <div class="progress" aria-hidden="true"><span id="bar"></span></div>
+
+  <main>
+    <section class="panel hero" data-tone="espresso">
+      <div class="copy">
+        <p class="eyebrow">Bloom Salon · Atelier</p>
+        <h1>Hair,<br><em>in motion.</em></h1>
+        <p class="lead">Scroll and the hair moves with you. Tap anywhere to make it shimmer.</p>
+        <a class="cta" href="#book">Reserve a chair</a>
+        <p class="scroll-cue">Scroll ↓</p>
+      </div>
+    </section>
+
+    <section class="panel" id="cut" data-tone="honey">
+      <div class="copy">
+        <p class="num">01</p>
+        <h2>The Cut</h2>
+        <ul class="menu" data-cat="Cut & Style"></ul>
+      </div>
+    </section>
+
+    <section class="panel right" data-tone="copper">
+      <div class="copy">
+        <p class="num">02</p>
+        <h2>The Color</h2>
+        <ul class="menu" data-cat="Color"></ul>
+      </div>
+    </section>
+
+    <section class="panel" data-tone="platinum">
+      <div class="copy">
+        <p class="num">03</p>
+        <h2>The Ritual</h2>
+        <ul class="menu" data-cat="Treatments"></ul>
+      </div>
+    </section>
+
+    <section class="panel right" id="about" data-tone="rose">
+      <div class="copy">
+        <p class="num">04</p>
+        <h2>The Atelier</h2>
+        <p class="placeholder">Placeholder — your story goes here.</p>
+        <p class="body">Bloom is a made-up salon for this demo: one long room, low light, and stylists who take their time. This is where the real story will live.</p>
+      </div>
+    </section>
+
+    <section class="panel book" id="book" data-tone="chestnut">
+      <div class="copy glass">
+        <p class="num">05</p>
+        <h2>Reserve</h2>
+        <p class="placeholder">Demo form: nothing is stored or sent.</p>
+        <form id="form" novalidate>
+          <label><span>Name</span><input name="name" autocomplete="name" placeholder="Your name"></label>
+          <label><span>Phone</span><input name="phone" type="tel" inputmode="tel" placeholder="(555) 010-1234"></label>
+          <div class="row">
+            <label><span>Date</span><input name="date" type="date"></label>
+            <label><span>Time</span><input name="time" type="time" value="11:00"></label>
+          </div>
+          <label><span>Service</span><select name="service" id="service"><option value="">Choose</option></select></label>
+          <p class="err" data-error hidden></p>
+          <button class="cta full" type="submit">Request appointment</button>
+        </form>
+        <div class="thanks" id="thanks" hidden role="status">
+          <p>Thanks! This is a demo, so no request was sent.</p>
+          <button type="button" class="ghost" data-again>Start over</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <p class="mark">BLOOM</p>
+    <p>123 Blossom Lane · Your City, ST 00000</p>
+    <p>Tue–Fri 9–7 · Sat 9–4 · <a href="tel:+15550101234">(555) 010-1234</a></p>
+    <p class="tiny">Made-up demo salon · <a href="../">all 3D concepts</a></p>
+  </footer>
+  <script type="module" src="main.js"></script>
+</body>
+</html>

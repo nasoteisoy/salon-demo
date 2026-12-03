@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Bloom Salon — 3D Try-On Studio (demo)</title>
+  <meta name="description" content="Demo salon site: try hairstyles on a 3D head, then book the look. Made-up data, nothing is sent.">
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display:ital@0;1&family=DM+Sans:wght@400;500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+  <script type="importmap">{"imports":{"three":"../vendor/three.module.min.js","three/addons/":"../vendor/addons/"}}</script>
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="#top">Bloom<span>·</span>Studio</a>
+    <a class="pill" href="#book">Book</a>
+  </header>
+
+  <main id="top">
+    <section class="hero">
+      <p class="kicker">3D try-on · demo</p>
+      <h1>Try the look <em>before</em> the chair.</h1>
+      <p class="sub">Spin the head, swap styles and shades, then book that exact look.</p>
+
+      <div class="stage" id="stage">
+        <canvas id="c" aria-label="3D head showing the selected hairstyle. Drag to turn it."></canvas>
+        <div class="hint" id="hint">☝️ Drag to turn · pinch to zoom</div>
+        <div class="look-tag" id="lookTag">Waves · Chestnut</div>
+        <div class="fallback" id="fallback" hidden>
+          <div class="fb-art" aria-hidden="true"></div>
+          <p>Your browser can't show the 3D preview, so here are the looks as a list. Pick one below and we'll add it to your booking.</p>
+        </div>
+      </div>
+
+      <div class="picker" role="group" aria-label="Hairstyle">
+        <p class="pick-label">Style</p>
+        <div class="chips" id="styles"></div>
+      </div>
+      <div class="picker" role="group" aria-label="Hair color">
+        <p class="pick-label">Shade</p>
+        <div class="swatches" id="colors"></div>
+      </div>
+      <button class="cta" id="bookLook" type="button">Book this look →</button>
+    </section>
+
+    <section class="block" id="services">
+      <h2>Services</h2>
+      <p class="note">Sample menu. Every price is a placeholder.</p>
+      <ul class="svc" id="svcList"></ul>
+    </section>
+
+    <section class="block about" id="about">
+      <h2>About the studio</h2>
+      <p class="note">Placeholder — your story goes here.</p>
+      <p>Bloom Studio is a made-up salon for this demo. The idea: you don't have to describe a cut with your hands. Show us the look you built in 3D, and we start from there.</p>
+    </section>
+
+    <section class="block book" id="book">
+      <h2>Book your look</h2>
+      <p class="note">Demo form: it stays on this page, and nothing is stored or sent.</p>
+      <form id="form" novalidate>
+        <label>Name<input name="name" autocomplete="name" placeholder="Your name"></label>
+        <label>Phone<input name="phone" type="tel" inputmode="tel" placeholder="(555) 010-1234"></label>
+        <div class="row">
+          <label>Date<input name="date" type="date"></label>
+          <label>Time<input name="time" type="time" value="14:30"></label>
+        </div>
+        <label>Service<select name="service" id="service"><option value="">Choose a service</option></select></label>
+        <label>Your 3D look<input name="look" id="look" readonly placeholder="Pick a style above"></label>
+        <p class="err" data-error hidden></p>
+        <button type="submit" class="cta">Request appointment</button>
+      </form>
+      <div class="thanks" id="thanks" hidden role="status">
+        <p>Thanks! This is a demo, so no request was sent.</p>
+        <button type="button" class="ghost" data-again>Try another look</button>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <p><strong>Bloom Studio</strong> (made-up demo salon)</p>
+    <p>123 Blossom Lane, Your City, ST 00000</p>
+    <p>Tue–Fri 9–7 · Sat 9–4</p>
+    <p><a href="tel:+15550101234">(555) 010-1234</a></p>
+    <p class="tiny"><a href="../">← All 3D concepts</a></p>
+  </footer>
+  <script type="module" src="main.js"></script>
+</body>
+</html>
