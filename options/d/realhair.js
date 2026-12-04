@@ -29,6 +29,9 @@ const VERT = `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(positi
 const FRAG = `
 precision highp float; varying vec2 vUv;
 uniform sampler2D tSrc, tMask;
+uniform sampler2D tStyle;       // chosen style: photographed hair cutout, RGBA (rgb = hair, a = alpha)
+uniform sampler2D tPlate;       // fill for the visitor's own hair (background / skin / clothes zones)
+uniform sampler2D tAux;         // r = own hair to hide (dilated), g = face protection
 uniform vec4 uCrop;            // xy offset, zw scale (object-fit: cover)
 uniform vec3 uColA, uColB;
 uniform float uMix, uMode;     // uMode 0 blend, 1 ombre
@@ -38,15 +41,37 @@ uniform float uTop, uBot;      // hair vertical extent, image-top-origin fractio
 uniform vec2 uTexel;
 uniform float uHasMask;
 uniform float uMirror;         // 1 = mirror horizontally (selfie)
+uniform float uHasStyle;       // 1 = a style cutout is selected
+uniform float uStyleFade;      // fades the style out toward full profile
+uniform mat3 uT2S;             // target source pixel (top-left origin) -> style pixel (top-left origin)
+uniform vec2 uSrcSize;         // target source size in pixels
+uniform vec2 uStyleSize;       // style image size in pixels
+uniform vec3 uStyleGain;       // light / white-balance match (target cheek vs style cheek)
 uniform float uSplit;          // before/after divider, display x 0..1; <0 off
+uniform vec3 uTfFrame;         // d4 target face frame: origin x, y (source px), fw
+uniform vec2 uTfAx, uTfAy;     // d4 target face axes
+uniform vec3 uSfFrame;         // d4 style face frame: origin x, y (style px), fw
+uniform vec2 uSfAx, uSfAy;     // d4 style face axes
+uniform vec2 uSideK;           // d4 per-side horizontal scale (left, right) anchoring style edges to the face oval
+uniform float uDv;             // d4 vertical slide (pitch)
+uniform float uPerSide;        // d4 1 = per-side warp, 0 = legacy affine uT2S
+uniform vec3 uKeepTop;         // d4 x = v where keep-own-hair fades in (upper), y = fully kept above, z = enable
 
 vec3 rgb2hsv(vec3 c){ vec4 K=vec4(0.,-1./3.,2./3.,-1.); vec4 p=mix(vec4(c.bg,K.wz),vec4(c.gb,K.xy),step(c.b,c.g)); vec4 q=mix(vec4(p.xyw,c.r),vec4(c.r,p.yzx),step(p.x,c.r)); float d=q.x-min(q.w,q.y); float e=1e-10; return vec3(abs(q.z+(q.w-q.y)/(6.*d+e)), d/(q.x+e), q.x);} 
 vec3 hsv2rgb(vec3 c){ vec4 K=vec4(1.,2./3.,1./3.,3.); vec3 p=abs(fract(c.xxx+K.xyz)*6.-K.www); return c.z*mix(K.xxx,clamp(p-K.xxx,0.,1.),c.y);} 
 float luma(vec3 c){ return dot(c, vec3(0.2126,0.7152,0.0722)); }
-float softMask(vec2 uv){
+float blurMask(vec2 uv){
   float m=0.; float w=0.;
   for(int j=-2;j<=2;j++) for(int i=-2;i<=2;i++){ float ww=exp(-float(i*i+j*j)/4.0); m+=texture2D(tMask, uv+vec2(float(i),float(j))*uTexel*1.5).r*ww; w+=ww; }
-  m/=w; return smoothstep(0.22,0.72,m);
+  return m/w;
+}
+// light pixels (skin, pale baby-hair wisps over skin) only count as hair when the mask is confident,
+// so light shades like rose no longer leave a pink haze along the hairline / forehead.
+float softMaskL(float m, float ls){
+  float light = smoothstep(0.20, 0.48, ls);
+  float lo = 0.22 + 0.62 * light;
+  float hi = 0.72 + 0.26 * light;
+  return smoothstep(lo, hi, m);
 }
 // luminance-preserving dye (v4): hue -> dye; saturation moves toward the dye but light,
 // thin see-through strands at the hairline take less pigment (no bright coloured rim);
@@ -67,25 +92,69 @@ void main(){
   vec2 dv = vUv;
   if (uMirror > 0.5) dv.x = 1.0 - dv.x;
   vec2 suv = uCrop.xy + dv * uCrop.zw;   // source uv, y up (textures are flipY)
+  // outside the source frame (landscape "contain"): stay transparent so the stage background shows
+  if (suv.x < 0.0 || suv.x > 1.0 || suv.y < 0.0 || suv.y > 1.0) { gl_FragColor = vec4(0.0); return; }
   vec3 src = texture2D(tSrc, suv).rgb;
-  float hm = uHasMask * softMask(suv);
   float imgY = 1.0 - suv.y;              // 0 at top of image
+  float ls0 = luma(src);
+  float hm = uHasMask * softMaskL(blurMask(suv), ls0);
+
+  // ---- style overlay ----
+  vec3 base = src;
+  float styleA = 0.0;
+  vec3 styleC = src;
+  if (uHasStyle > 0.5) {
+    vec4 aux = texture2D(tAux, suv);
+    vec3 plate = texture2D(tPlate, suv).rgb;
+    vec2 sp = vec2(suv.x, imgY) * uSrcSize;          // source pixel, top-left origin
+    vec3 q = uT2S * vec3(sp, 1.0);
+    vec2 stPx = q.xy / q.z;
+    vec2 td = sp - uTfFrame.xy;
+    float tu = dot(td, uTfAx) / uTfFrame.z;
+    float tv = dot(td, uTfAy) / uTfFrame.z;
+    if (uPerSide > 0.5) {
+      float t = smoothstep(-0.06, 0.06, tu);
+      float k = mix(uSideK.x, uSideK.y, t);
+      float us = tu * k;
+      float vs = tv + uDv;
+      stPx = uSfFrame.xy + (us * uSfAx + vs * uSfAy) * uSfFrame.z;
+    }
+    vec2 stUv = vec2(stPx.x / uStyleSize.x, 1.0 - stPx.y / uStyleSize.y);
+    float inb = step(0.0, stUv.x) * step(stUv.x, 1.0) * step(0.0, stUv.y) * step(stUv.y, 1.0);
+    vec4 st = texture2D(tStyle, clamp(stUv, 0.0, 1.0));
+    styleA = st.a * inb * (1.0 - aux.g) * uStyleFade;
+    styleC = clamp(st.rgb * uStyleGain, 0.0, 1.0);
+    // d4: on the upper head, keep the visitor's own hair wherever the chosen style doesn't cover it,
+    // so the fill plate (skin/background) never shows as a pale rim at the forehead.
+    float hide = aux.r;
+    if (uKeepTop.z > 0.5) {
+      float upper = (1.0 - smoothstep(uKeepTop.y, uKeepTop.x, tv));   // 1 above y, 0 below x; centre only (not the sides)
+      hide *= mix(1.0, smoothstep(0.0, 0.67, styleA), upper);
+    }
+    hide = mix(1.0, hide, uStyleFade);   // d4: as the style fades out on a strong turn, the visitor's own hair comes back
+    base = mix(src, plate, hide);
+  }
+  vec3 comp = mix(base, styleC, styleA);
+
+  // hair that can be dyed: own hair when no style; the style cutout when one is chosen
+  float dyeMask = uHasStyle > 0.5 ? styleA : hm;
+
   float vy = clamp((imgY - uTop) / max(uBot - uTop, 1e-3), 0.0, 1.0); // 0 crown .. 1 tips
   vec3 target = uColA;
   if (uMix > 0.0) {
     float w = uMode < 0.5 ? uMix : smoothstep(uMix - 0.3, uMix + 0.3, vy);
     target = mix(uColA, uColB, w);
   }
-  vec3 dyed = dye(src, target);
+  vec3 dyed = dye(comp, target);
   // gloss / serum: boost existing highlights inside the hair (no added grain)
   // only the already-lit mid strands get the sheen; thin light hairline strands are left alone
-  float ls0 = luma(src);
-  float hi = smoothstep(0.10, 0.28, ls0) * (1.0 - smoothstep(0.30, 0.48, ls0));
+  float lc = luma(comp);
+  float hi = smoothstep(0.10, 0.28, lc) * (1.0 - smoothstep(0.30, 0.48, lc));
   // dyed result only when a shade is chosen; gloss can also be applied to the natural hair
-  vec3 look = mix(src, dyed, step(0.001, uStrength));
+  vec3 look = mix(comp, dyed, step(0.001, uStrength));
   look = mix(look, look * 1.35 + vec3(0.03, 0.025, 0.02), uGloss * hi);
   float amt = max(step(0.001, uStrength), step(0.001, uGloss));
-  vec3 outc = mix(src, look, hm * amt * (uStrength > 0.001 ? uStrength : 1.0));
+  vec3 outc = mix(comp, look, dyeMask * amt * (uStrength > 0.001 ? uStrength : 1.0));
   if (uSplit >= 0.0 && vUv.x < uSplit) outc = src;
   gl_FragColor = vec4(outc, 1.0);
 }`;
@@ -105,8 +174,17 @@ export function createRealHairLayer() {
     uTop: { value: 0 }, uBot: { value: 1 },
     uTexel: { value: new THREE.Vector2(1 / 256, 1 / 256) },
     uHasMask: { value: 0 }, uMirror: { value: 1 }, uSplit: { value: -1 },
+    tStyle: { value: null }, tPlate: { value: null }, tAux: { value: null },
+    uHasStyle: { value: 0 }, uStyleFade: { value: 1 },
+    uT2S: { value: new THREE.Matrix3() },
+    uSrcSize: { value: new THREE.Vector2(1, 1) }, uStyleSize: { value: new THREE.Vector2(1, 1) },
+    uStyleGain: { value: new THREE.Vector3(1, 1, 1) },
+    uTfFrame: { value: new THREE.Vector3(0, 0, 1) }, uTfAx: { value: new THREE.Vector2(1, 0) }, uTfAy: { value: new THREE.Vector2(0, 1) },
+    uSfFrame: { value: new THREE.Vector3(0, 0, 1) }, uSfAx: { value: new THREE.Vector2(1, 0) }, uSfAy: { value: new THREE.Vector2(0, 1) },
+    uSideK: { value: new THREE.Vector2(1, 1) }, uDv: { value: 0 }, uPerSide: { value: 1 },
+    uKeepTop: { value: new THREE.Vector3(-0.30, -0.45, 1) },
   };
-  const mat = new THREE.ShaderMaterial({ uniforms, vertexShader: VERT, fragmentShader: FRAG, depthTest: false, depthWrite: false, toneMapped: false });
+  const mat = new THREE.ShaderMaterial({ uniforms, vertexShader: VERT, fragmentShader: FRAG, depthTest: false, depthWrite: false, toneMapped: false, transparent: true });
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat);
   mesh.frustumCulled = false;
   mesh.renderOrder = -100;
@@ -151,5 +229,6 @@ export function createRealHairLayer() {
       uniforms.uHasMask.value = 1;
     },
     clearMask() { uniforms.uHasMask.value = 0; smooth = null; },
+    getMask() { return smooth ? { data: smooth, w: mw, h: mh } : null; },
   };
 }
