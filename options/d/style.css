@@ -77,3 +77,8 @@ input, select { font:inherit; min-height:48px; padding:10px 12px; border-radius:
 .thanks p { font-family:"Fraunces",serif; font-size:22px; margin:0 0 10px; }
 .foot { text-align:center; color:var(--mute); font-size:12px; padding:10px 16px 28px; }
 .toast { position:fixed; left:50%; bottom:calc(var(--bar) + 16px); transform:translateX(-50%); background:#fff; color:#1f1a1c; padding:10px 16px; border-radius:99px; z-index:9; font-weight:500; box-shadow:0 8px 24px rgba(0,0,0,.4); }
+.sw.natural { background:repeating-linear-gradient(135deg,#3a3236 0 6px,#2a2427 6px 12px); color:var(--cream); font-size:10px; font-weight:700; line-height:1.1; display:grid; place-items:center; text-align:center; }
+.sw.natural.sel { border-color:#fff; box-shadow:0 0 0 2px var(--rose); }
+.own-card { background:#241e21; border-radius:14px; padding:10px 12px; font-size:13px; line-height:1.35; }
+.own-card p { margin:4px 0 0; color:var(--mute); }
+.own-card b { color:var(--cream); }

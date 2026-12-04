@@ -1,12 +1,13 @@
 import * as THREE from 'three';
-import { HAIR_COLORS, createHairGroup, applyStrandLength, webglOK } from '../shared/hair.js';
+import { HAIR_COLORS } from '../shared/hair.js';
+import { createHairSegmenter, createRealHairLayer } from './realhair.js';
 import { SERVICES, fillServiceSelect, priceLabel } from '../shared/data.js';
 import { wireBooking } from '../shared/booking.js';
 import { createBouffantCap, createThermalCap, createStylingCape, createFaceOccluder } from './wearables.js';
 import { createTracker } from './tracker.js';
 
-const STYLE_ORDER = ['waves', 'bob', 'curls', 'braids', 'updo', 'fade'];
-const STYLE_LABEL = { waves: 'Waves', bob: 'Bob', curls: 'Curls', braids: 'Braid', updo: 'Updo', fade: 'Fade' };
+const STYLE_ORDER = ['own'];
+const STYLE_LABEL = { own: 'My hair' };
 const LENGTHS = [
   { id: 'pixie', label: 'Pixie', trim: 0.2, ext: 0 },
   { id: 'chin', label: 'Chin', trim: 0.5, ext: 0 },
@@ -28,7 +29,7 @@ const PRODUCTS = [
 const CM_PER_HEAD_UNIT = 15.0 / 1.8; // MediaPipe's metric space is in cm; our skull is 1.8 units wide
 
 const state = {
-  style: 'waves', colorA: 'chestnut', colorB: null, mix: 0.5, mixMode: 0, length: 'shoulder', wear: 'none',
+  style: 'own', colorA: null, colorB: null, mix: 0.5, mixMode: 0, length: 'shoulder', wear: 'none', gloss: false,
   compare: false, split: 0.5, tab: 'styles', mirror: true,
 };
 
@@ -42,7 +43,7 @@ function toast(t) { const el = $('#toast'); el.textContent = t; el.hidden = fals
 // ---------------- look hash (share link) ----------------
 function encodeLook() {
   const p = new URLSearchParams();
-  p.set('style', state.style); p.set('c1', state.colorA);
+  p.set('style', state.style); if (state.colorA) p.set('c1', state.colorA);
   if (state.colorB) { p.set('c2', state.colorB); p.set('mix', String(Math.round(state.mix * 100))); p.set('mode', state.mixMode ? 'ombre' : 'blend'); }
   p.set('len', state.length);
   if (state.wear !== 'none') p.set('wear', state.wear);
@@ -64,17 +65,20 @@ function decodeLook() {
 const wantsBook = decodeLook();
 const bookingLink = () => `${location.origin}${location.pathname}#book&${encodeLook()}`;
 function lookSummary() {
-  const len = LENGTHS.find((l) => l.id === state.length).label;
+  const gloss = state.gloss ? ' · Gloss' : '';
+  if (!state.colorA && !state.colorB) return `${STYLE_LABEL[state.style]}${gloss}`;
   const col = state.colorB
     ? `${HAIR_COLORS[state.colorA].label} + ${HAIR_COLORS[state.colorB].label} (${state.mixMode ? 'ombré' : `${Math.round((1 - state.mix) * 100)}/${Math.round(state.mix * 100)}`})`
     : HAIR_COLORS[state.colorA].label;
   const wear = state.wear !== 'none' ? ` · ${WEAR.find((w) => w.id === state.wear).label}` : '';
-  return `${STYLE_LABEL[state.style]} · ${len} · ${col}${wear}`;
+  return `${STYLE_LABEL[state.style]}${col ? ' · ' + col : ''}${gloss}${wear}`;
 }
 
 // ---------------- three.js ----------------
-let renderer, scene, camera, anchor, cranRoot, hairGroups = {}, currentHair = null, caps = {}, cape = null, occluder;
-const perf = { frames: 0, t0: performance.now(), fps: 0, trackMs: 0 };
+let renderer, scene, camera, anchor, cranRoot, caps = {}, cape = null, occluder;
+// ---------------- real-hair layer (segmented recolor of the visitor's own hair) ----------------
+let realHair = null, srcTex = null, srcIsVideo = false;
+const perf = { frames: 0, t0: performance.now(), fps: 0, trackMs: 0, segMs: 0 };
 function initGL() {
   renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
@@ -100,35 +104,29 @@ function initGL() {
   cranRoot.position.copy(CRANIUM_OFFSET);
   cranRoot.scale.setScalar(CRANIUM_SCALE);
   anchor.add(cranRoot);
+  realHair = createRealHairLayer();
+  scene.add(realHair.mesh);
 }
-function hairFor(style) {
-  if (!hairGroups[style]) {
-    const g = createHairGroup(style, state.colorA, { density: 0.6, ext: { extend: 1.7, curlExt: 0.25 }, wind: 0.25 });
-    cranRoot.add(g);
-    g.visible = false;
-    hairGroups[style] = g;
-  }
-  return hairGroups[style];
+function webglOK() {
+  try { const c = document.createElement('canvas'); return !!(window.WebGLRenderingContext && (c.getContext('webgl2') || c.getContext('webgl'))); } catch (e) { return false; }
 }
+function hex(n) { return '#' + n.toString(16).padStart(6, '0'); }
 function applyLook() {
-  const g = hairFor(state.style);
-  if (currentHair && currentHair !== g) currentHair.visible = false;
-  currentHair = g;
-  g.visible = true;
-  const u = g.userData.mat.uniforms;
-  const A = HAIR_COLORS[state.colorA];
-  u.uRoot.value.set(A.root); u.uTip.value.set(A.tip); u.uSpec.value = A.spec;
-  if (state.colorB) {
-    const B = HAIR_COLORS[state.colorB];
-    u.uRoot2.value.set(B.root); u.uTip2.value.set(B.tip);
-    u.uMix.value = state.mixMode ? 1 : state.mix;
-    u.uMixMode.value = state.mixMode;
-    u.uMixPos.value = state.mixMode ? 1 - state.mix : 0.5;
-  } else u.uMix.value = 0;
-  g.userData.capMat.color.set(A.root).lerp(new THREE.Color(A.tip), 0.25);
-  const L = LENGTHS.find((l) => l.id === state.length);
-  const mesh = g.children.find((c) => c.isMesh && c.geometry.userData.ranges);
-  if (mesh) applyStrandLength(mesh.geometry, L.trim, L.ext);
+  if (realHair) {
+    const u = realHair.uniforms;
+    const A = state.colorA ? HAIR_COLORS[state.colorA] : null;
+    const B = state.colorB ? HAIR_COLORS[state.colorB] : null;
+    if (A) {
+      u.uColA.value.set(hex(A.tip));
+      u.uColB.value.set(hex((B || A).tip));
+      u.uMix.value = B ? (state.mixMode ? 1 : state.mix) : 0;
+      u.uMode.value = state.mixMode;
+      u.uStrength.value = 0.92;
+    } else {
+      u.uStrength.value = 0;
+    }
+    u.uGloss.value = state.gloss ? 1 : 0;
+  }
   // wearables
   const capOn = state.wear === 'bouffant' || state.wear === 'thermal';
   if (state.wear === 'bouffant' && !caps.bouffant) { caps.bouffant = createBouffantCap(); cranRoot.add(caps.bouffant); }
@@ -137,12 +135,56 @@ function applyLook() {
   if (caps.thermal) caps.thermal.visible = state.wear === 'thermal';
   if (state.wear === 'cape' && !cape) { cape = createStylingCape(); anchor.add(cape); }
   if (cape) cape.visible = state.wear === 'cape';
-  // a cap hides / compresses the hair under it
-  u.uCompress.value = capOn ? (state.wear === 'bouffant' ? 0.85 : 1.0) : 0;
-  if (state.wear === 'thermal') g.visible = false; // foil cap is opaque: hair fully tucked away
   updateBookLook();
 }
 function updateBookLook() { const el = $('#bookLook'); if (el) el.textContent = `Your look: ${lookSummary()}`; }
+
+
+// ---------------- hair segmentation (runs a few times a second, not every frame) ----------------
+let segImage = null, segVideo = null, segBusy = false, lastSegAt = 0, segFails = 0;
+const SEG_INTERVAL_MS = 90;
+function setSourceTexture() {
+  if (!realHair || !source) return;
+  if (srcTex) { srcTex.dispose(); srcTex = null; }
+  if (source === video) { srcTex = new THREE.VideoTexture(video); srcIsVideo = true; }
+  else { srcTex = new THREE.Texture(photo); srcIsVideo = false; }
+  srcTex.colorSpace = THREE.NoColorSpace;
+  srcTex.minFilter = THREE.LinearFilter; srcTex.magFilter = THREE.LinearFilter;
+  srcTex.generateMipmaps = false;
+  srcTex.needsUpdate = true;
+  realHair.setSource(srcTex);
+  updateCrop();
+}
+function updateCrop() {
+  if (!realHair || !sourceW) return;
+  const cw = stage.clientWidth, ch = stage.clientHeight;
+  if (!cw || !ch) return;
+  const s = Math.max(cw / sourceW, ch / sourceH);
+  const kx = (sourceW * s) / cw, ky = (sourceH * s) / ch;
+  realHair.uniforms.uCrop.value.set((1 - 1 / kx) / 2, (1 - 1 / ky) / 2, 1 / kx, 1 / ky);
+}
+async function ensureSegmenter() {
+  try {
+    if (demo || source === photo) { if (!segImage) segImage = await createHairSegmenter('./vendor/mediapipe/', 'IMAGE'); return segImage; }
+    if (!segVideo) segVideo = await createHairSegmenter('./vendor/mediapipe/', 'VIDEO');
+    return segVideo;
+  } catch (e) { console.warn('hair segmenter failed', e); segFails++; return null; }
+}
+async function runSegmentation(snap = false) {
+  if (!realHair || !source || segBusy || segFails > 2) return;
+  segBusy = true;
+  try {
+    const seg = await ensureSegmenter();
+    if (!seg) return;
+    const t0 = performance.now();
+    let m = null;
+    if (source === video) { if (video.readyState >= 2) m = seg.video(video, performance.now()); }
+    else m = seg.image(photo);
+    perf.segMs = perf.segMs * 0.8 + (performance.now() - t0) * 0.2;
+    if (m) { realHair.updateMask(m, snap); m.close && m.close(); }
+  } catch (e) { console.warn('segmentation error', e); segFails++; }
+  finally { segBusy = false; }
+}
 
 // ---------------- source: camera or demo photo ----------------
 let source = null, sourceW = 0, sourceH = 0, tracker = null, imageTracker = null, videoTracker = null, lastResult = null, demo = false;
@@ -155,11 +197,16 @@ async function startCamera() {
   tracker = videoTracker;
   demo = false; document.body.classList.remove('demo'); // only now may the loop call detectForVideo
   sourceW = video.videoWidth; sourceH = video.videoHeight;
+  setSourceTexture();
+  if (realHair) realHair.clearMask();
 }
 async function startDemo() {
   await photo.decode();
   source = photo; demo = true; document.body.classList.add('demo');
   sourceW = photo.naturalWidth; sourceH = photo.naturalHeight;
+  setSourceTexture();
+  if (realHair) realHair.clearMask();
+  runSegmentation(true);
   const r = tracker.detectImage(photo);
   lastResult = r;
   if (r) applyPose(r, true);
@@ -204,6 +251,7 @@ function layout() {
   camera.updateProjectionMatrix();
   const m = state.mirror ? 'scaleX(-1)' : 'none';
   canvas.style.transform = m; video.style.transform = m; photo.style.transform = m;
+  updateCrop();
 }
 new ResizeObserver(layout).observe(stage);
 
@@ -237,30 +285,33 @@ const swatchBg = (c) => `linear-gradient(160deg, #${c.tip.toString(16).padStart(
 function renderPanel() {
   document.querySelectorAll('.bar button').forEach((b) => b.setAttribute('aria-current', String(b.dataset.tab === state.tab)));
   if (state.tab === 'styles') {
-    panel.innerHTML = `<div class="title"><span>Style</span><b id="lookNow"></b></div>
-      <div class="hscroll" id="styleChips">${STYLE_ORDER.map((k) => `<button type="button" class="chip" data-style="${k}" aria-pressed="${k === state.style}">${STYLE_LABEL[k]}</button>`).join('')}</div>
-      <div class="seg" id="lenSeg">${LENGTHS.map((l) => `<button type="button" data-len="${l.id}" aria-pressed="${l.id === state.length}">${l.label}</button>`).join('')}</div>`;
-    panel.querySelectorAll('[data-style]').forEach((b) => b.addEventListener('click', () => { state.style = b.dataset.style; applyLook(); renderPanel(); }));
-    panel.querySelectorAll('[data-len]').forEach((b) => b.addEventListener('click', () => { state.length = b.dataset.len; applyLook(); renderPanel(); }));
+    panel.innerHTML = `<div class="title"><span>Your hair</span><b id="lookNow"></b></div>
+      <div class="own-card">
+        <b>💇‍♀️ Your own hair, as it is</b>
+        <p>The mirror shows your real hair. Open <b>Color</b> to see salon shades on it: the color is blended into your own strands, so the texture and shine stay yours.</p>
+      </div>`;
   } else if (state.tab === 'color') {
     const keys = Object.keys(HAIR_COLORS);
-    panel.innerHTML = `<div class="title"><span>Color · tap two shades to mix</span><b id="lookNow"></b></div>
-      <div class="swatches">${keys.map((k) => {
+    panel.innerHTML = `<div class="title"><span>Color · your own hair · tap two shades to mix</span><b id="lookNow"></b></div>
+      <div class="swatches"><button type="button" class="sw natural ${state.colorA ? '' : 'sel'}" data-natural aria-label="My natural color"><span>My<br>color</span></button>${keys.map((k) => {
         const n = k === state.colorA ? 1 : k === state.colorB ? 2 : '';
         return `<button type="button" class="sw ${n ? 'sel' : ''}" data-color="${k}" style="background:${swatchBg(HAIR_COLORS[k])}" aria-label="${HAIR_COLORS[k].label}">${n ? `<span class="n">${n}</span>` : ''}</button>`;
       }).join('')}</div>
-      <div class="seg" id="modeSeg"><button type="button" data-mode="0" aria-pressed="${state.mixMode === 0}" ${state.colorB ? '' : 'disabled'}>Blend</button><button type="button" data-mode="1" aria-pressed="${state.mixMode === 1}" ${state.colorB ? '' : 'disabled'}>Ombré root→tip</button><button type="button" data-clear>Single shade</button></div>
+      <div class="seg" id="modeSeg"><button type="button" data-mode="0" aria-pressed="${state.mixMode === 0}" ${state.colorB ? '' : 'disabled'}>Blend</button><button type="button" data-mode="1" aria-pressed="${state.mixMode === 1}" ${state.colorB ? '' : 'disabled'}>Ombré root→tip</button><button type="button" data-gloss aria-pressed="${state.gloss}">✨ Gloss</button></div>
       <label class="slider"><span>${state.mixMode ? 'Ombré start' : 'Mix'}</span><input type="range" id="mixSlider" min="0" max="100" value="${Math.round(state.mix * 100)}" ${state.colorB ? '' : 'disabled'}></label>`;
+    panel.querySelector('[data-natural]').addEventListener('click', () => { state.colorA = null; state.colorB = null; applyLook(); renderPanel(); });
     panel.querySelectorAll('[data-color]').forEach((b) => b.addEventListener('click', () => {
       const k = b.dataset.color;
-      if (!state.colorB && k !== state.colorA) state.colorB = k;
+      if (!state.colorA) state.colorA = k;
+      else if (!state.colorB && k !== state.colorA) state.colorB = k;
       else if (k === state.colorB) { state.colorB = null; }
       else if (k === state.colorA && state.colorB) { state.colorA = state.colorB; state.colorB = null; }
+      else if (k === state.colorA) { state.colorA = null; }
       else state.colorA = k;
       applyLook(); renderPanel();
     }));
     panel.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => { state.mixMode = Number(b.dataset.mode); applyLook(); renderPanel(); }));
-    panel.querySelector('[data-clear]').addEventListener('click', () => { state.colorB = null; applyLook(); renderPanel(); });
+    panel.querySelector('[data-gloss]').addEventListener('click', () => { state.gloss = !state.gloss; applyLook(); renderPanel(); });
     $('#mixSlider').addEventListener('input', (e) => { state.mix = Number(e.target.value) / 100; applyLook(); });
   } else if (state.tab === 'care') {
     panel.innerHTML = `<div class="title"><span>Spa · caps &amp; cape</span><b id="lookNow"></b></div>
@@ -357,7 +408,7 @@ let glOK = webglOK();
 try { if (glOK) initGL(); } catch (e) { glOK = false; console.warn('WebGL failed', e); }
 if (!glOK) {
   canvas.hidden = true;
-  setStatus('3D is not available in this browser. You can still see the demo photo and book.');
+  setStatus('Hair color preview is not available in this browser. You can still see the demo photo and book.');
   document.querySelectorAll('#cmpBtn, #shareBtn').forEach((b) => (b.disabled = true));
 } else applyLook();
 renderPanel();
@@ -367,7 +418,7 @@ setSplit(0.5);
   try { tracker = await createTracker('./vendor/mediapipe/', 'IMAGE'); imageTracker = tracker; }
   catch (e) { console.warn('tracker failed', e); setStatus('Face tracking could not load. Showing the demo photo without tracking.'); }
   await startDemo().catch((e) => console.warn('demo failed', e));
-  if (!glOK) setStatus('3D is not available in this browser. You can still see the demo photo and book.');
+  if (!glOK) setStatus('Hair color preview is not available in this browser. You can still see the demo photo and book.');
   else if (tracker) setStatus(lastResult ? 'Demo photo · face found' : 'Demo photo · no face found', true);
   layout();
   $('#start').classList.remove('gone');
@@ -402,7 +453,7 @@ function loop() {
     }
   }
   if (havePose && performance.now() - lastSeen > 700 && !demo) anchor.visible = false;
-  if (currentHair) currentHair.userData.mat.uniforms.uTime.value += dt;
+  if (!demo && source === video && performance.now() - lastSegAt > SEG_INTERVAL_MS) { lastSegAt = performance.now(); runSegmentation(false); }
   if (renderer) renderer.render(scene, camera);
   perf.frames++;
   const now = performance.now();
@@ -413,4 +464,4 @@ requestAnimationFrame(loop);
 
 if (wantsBook) setTimeout(() => $('#book').scrollIntoView({ behavior: 'smooth' }), 600);
 
-window.__d = { state, perf, applyLook, setCompare, composite, bookingLink, get anchor() { return anchor; }, get result() { return lastResult; }, renderer: () => renderer, camera: () => camera, scene: () => scene };
+window.__d = { get realHair() { return realHair; }, state, perf, applyLook, setCompare, composite, bookingLink, get anchor() { return anchor; }, get result() { return lastResult; }, renderer: () => renderer, camera: () => camera, scene: () => scene };
